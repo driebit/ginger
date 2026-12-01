@@ -42,7 +42,12 @@ m_value(_Source, _Context) ->
 
 %% @doc Get REST resource properties.
 -spec rsc(m_rsc:resource(), z:context()) -> resource_properties() | undefined.
-rsc(Id, Context) when is_integer(Id) ->
+rsc(Id, Context) ->
+    rsc(Id, mediaclasses(Context), Context).
+
+%% @doc Get REST resource properties, using a precomputed list of mediaclasses.
+-spec rsc(m_rsc:resource(), [binary()], z:context()) -> resource_properties() | undefined.
+rsc(Id, Mediaclasses, Context) when is_integer(Id) ->
     Rsc = #{ <<"id">> => Id
            , <<"name">> => m_rsc:p(Id, name, null, Context)
            , <<"title">> => translations(Id, title, Context)
@@ -55,11 +60,11 @@ rsc(Id, Context) when is_integer(Id) ->
            , <<"properties">> => custom_props(Id, Context)
            , <<"blocks">> => blocks(Id, Context)
            },
-    with_media(Rsc, Context);
-rsc(UniqueName, Context) ->
+    with_media(Rsc, Mediaclasses, Context);
+rsc(UniqueName, Mediaclasses, Context) ->
     case m_rsc:name_to_id(UniqueName, Context) of
         {ok, Id} ->
-            rsc(Id, Context);
+            rsc(Id, Mediaclasses, Context);
         _ ->
             undefined
     end.
@@ -67,12 +72,13 @@ rsc(UniqueName, Context) ->
 %% @doc Add all edges to resource.
 -spec with_edges(map(), z:context()) -> map().
 with_edges(Rsc = #{<<"id">> := Id}, Context) ->
+    Mediaclasses = mediaclasses(Context),
     Edges = lists:flatmap(
         fun({Predicate, PredicateEdges}) ->
                 [
                  #{
                    <<"predicate_name">> => Predicate,
-                   <<"resource">> => rsc(proplists:get_value(object_id, Edge), Context)
+                   <<"resource">> => rsc(proplists:get_value(object_id, Edge), Mediaclasses, Context)
                   } || Edge <- lists:reverse(PredicateEdges),
                        m_rsc:is_visible(proplists:get_value(object_id, Edge), Context)
                 ]
@@ -83,13 +89,14 @@ with_edges(Rsc = #{<<"id">> := Id}, Context) ->
 %% @doc Add edges of specific predicates to resource.
 -spec with_edges(map(), [atom()], z:context()) -> map().
 with_edges(Rsc = #{<<"id">> := Id}, Predicates, Context) ->
+    Mediaclasses = mediaclasses(Context),
     Edges = lists:flatmap(
         fun(Predicate) ->
             #rsc_list{list = Objects} = m_rsc:o(Id, Predicate, Context),
             [
                 #{
                     <<"predicate_name">> => Predicate,
-                    <<"resource">> => rsc(Object, Context)
+                    <<"resource">> => rsc(Object, Mediaclasses, Context)
                 } || Object <- Objects
             ]
         end,
@@ -145,10 +152,6 @@ custom_props(Id, Context) ->
                     CustomPropsValues
             end
     end.
-
--spec with_media(map(), z:context()) -> map().
-with_media(Rsc, Context) ->
-    with_media(Rsc, mediaclasses(Context), Context).
 
 -spec with_media(map(), [atom()], z:context()) -> map().
 with_media(Rsc = #{<<"id">> := Id}, Mediaclasses, Context) ->
